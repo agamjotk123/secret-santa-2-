@@ -171,6 +171,13 @@
       PUBLIC_APP_URL: '',
 
       TREAT_PRICE_AED: 5,
+
+      // Tutor groups students can pick from. Edit this list to match your school.
+      // Leave it empty ([]) to let students type their tutor group instead.
+      TUTOR_GROUPS: [
+        '7.1', '7.2', '7.3', '7.4', '8.1', '8.2', '8.3', '8.4', '9.1', '9.2', '9.3', '9.4',
+        '10.1', '10.2', '10.3', '10.4', '11.1', '11.2', '11.3', '11.4', '12.1', '12.2', '12.3', '13.1', '13.2', '13.3',
+      ],
       MAX_MESSAGE_LENGTH: 500,
       SEND_COOLDOWN_SECONDS: 15,
     };
@@ -190,6 +197,10 @@
 
     const LS_SESSION = 'ss-portal:session:v1';
     const LS_LAST_SENT = 'ss-portal:last-sent';
+    const LS_TUTOR = 'ss-portal:tutor-group';
+    const cleanGroup = (g) => String(g || '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 10);
+    const validGroup = (g) => /^[0-9A-Z][0-9A-Z.\-/]{0,9}$/.test(g);
+    const groupSort = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 
     /* =====================================================================
        2. SMALL UTILITIES
@@ -387,7 +398,7 @@
     function senderShape(n) {
       return {
         senderName: String(n.senderName || ''), senderEmail: String(n.senderEmail || ''), senderMethod: String(n.senderMethod || ''),
-        treat: TREATS[n.treat] ? n.treat : '', paid: !!n.paid,
+        treat: TREATS[n.treat] ? n.treat : '', paid: !!n.paid, tutorGroup: cleanGroup(n.tutorGroup),
       };
     }
     function reviewShape(n) {
@@ -744,6 +755,8 @@
       const [recipient, setRecipient] = useState('');
       const [treat, setTreat] = useState('');
       const [treatErr, setTreatErr] = useState(false);
+      const [tutorGroup, setTutorGroup] = useState(() => cleanGroup(safeLS.get(LS_TUTOR, '')));
+      const [groupErr, setGroupErr] = useState(false);
       const [text, setText] = useState('');
       const [anonymous, setAnonymous] = useState(true);
       const [isPublic, setIsPublic] = useState(false);
@@ -768,6 +781,10 @@
         const body = text.trim();
         if (to.length < 2) return setErr("Enter your classmate's first name.");
         if (myKeys.includes(normKey(to)) || myKeys.includes(normKey(to).split(' ')[0])) return setErr("That's you! Pick a classmate to surprise.");
+        const group = cleanGroup(tutorGroup);
+        if (!validGroup(group) || (CONFIG.TUTOR_GROUPS.length && !CONFIG.TUTOR_GROUPS.map(cleanGroup).includes(group))) {
+          setGroupErr(true); return setErr('Choose your tutor group, like 13.1, so your teacher knows where to collect the AED ' + CONFIG.TREAT_PRICE_AED + '.');
+        }
         if (!TREATS[treat]) { setTreatErr(true); return setErr(`Pick a Chocolate Bar or a Candy Cane (AED ${CONFIG.TREAT_PRICE_AED}) before sending.`); }
         if (body.length < 2) return setErr('Write a short holiday note.');
         if (body.length > CONFIG.MAX_MESSAGE_LENGTH) return setErr(`Keep your note under ${CONFIG.MAX_MESSAGE_LENGTH} characters.`);
@@ -789,6 +806,7 @@
           senderName,
           senderEmail: user.email || '',
           senderMethod: user.method,
+          tutorGroup: group,
           senderPublic: isPublic,
           recipientHidden: false,
           adminHidden: false,
@@ -802,6 +820,7 @@
         setSending(false);
         if (!ok) return;
         safeLS.set(LS_LAST_SENT, Date.now());
+        safeLS.set(LS_TUTOR, group);
 
         if (!result.safe) {
           setBlocked(result.categories);   // keep the text so the student can revise it
@@ -822,7 +841,7 @@
               {sent.senderPublic ? ' It will also appear on the Bulletin Board.' : ''}
             </p>
             <p className="mx-auto mt-4 max-w-sm rounded-xl bg-gold-200 px-4 py-3 text-sm font-bold text-pine-900">
-              Remember to pay AED {CONFIG.TREAT_PRICE_AED} to your teacher for the {t.label.toLowerCase()}.
+              Remember to pay AED {CONFIG.TREAT_PRICE_AED} for the {t.label.toLowerCase()}. Your teacher will collect it from tutor group {sent.tutorGroup}.
             </p>
             <button className={`${btnPrimary} mt-6`} onClick={() => setSent(null)}>Send another note</button>
           </Panel>
@@ -843,6 +862,21 @@
                 <input id="to" className={inputCls} value={recipient} maxLength={80} autoComplete="off"
                        onChange={(e) => setRecipient(e.target.value)} placeholder="Classmate's first name" />
                 <p className="mt-1.5 text-xs text-pine-700/70">Type their first name, spelled the way they would spell it.</p>
+              </div>
+
+              <div>
+                <label htmlFor="tutor" className="mb-1.5 block text-sm font-extrabold">Your tutor group <span className="text-berry-600">(required)</span></label>
+                {CONFIG.TUTOR_GROUPS.length ? (
+                  <select id="tutor" className={`${inputCls} ${groupErr && !tutorGroup ? 'border-berry-600 ring-4 ring-berry-600/20' : ''}`}
+                          value={tutorGroup} onChange={(e) => { setTutorGroup(e.target.value); setGroupErr(false); }}>
+                    <option value="">Choose your tutor group…</option>
+                    {CONFIG.TUTOR_GROUPS.map((g) => <option key={g} value={cleanGroup(g)}>{g}</option>)}
+                  </select>
+                ) : (
+                  <input id="tutor" className={`${inputCls} ${groupErr ? 'border-berry-600 ring-4 ring-berry-600/20' : ''}`} value={tutorGroup} maxLength={10}
+                         autoComplete="off" onChange={(e) => { setTutorGroup(e.target.value); setGroupErr(false); }} placeholder="e.g. 13.1" />
+                )}
+                <p className="mt-1.5 text-xs text-pine-700/70">Only teachers see this. It tells them where to collect the AED {CONFIG.TREAT_PRICE_AED} for your treat.</p>
               </div>
 
               <fieldset>
@@ -1093,6 +1127,7 @@
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-pine-700 px-3 py-1 text-sm font-extrabold text-frost">🏫 Tutor group {m.tutorGroup || '?'}</span>
             <span className="rounded-full bg-gold-200 px-3 py-1 text-sm font-extrabold text-pine-900">{t.emoji} {t.label}</span>
             <button onClick={() => onTogglePaid(m)} aria-pressed={!!m.paid}
                     className={`rounded-full px-3 py-1 text-sm font-extrabold transition ${m.paid ? 'bg-pine-600 text-white' : 'border-2 border-berry-600 text-berry-600 hover:bg-berry-100'}`}>
@@ -1137,6 +1172,7 @@
       const [view, setView] = useState('queue');
       const [q, setQ] = useState('');
       const [status, setStatus] = useState('all');
+      const [groupFilter, setGroupFilter] = useState('all');
       const [review, setReview] = useState({});
       const [senders, setSenders] = useState({});
 
@@ -1225,7 +1261,19 @@
       const everything = [...flagged, ...delivered].sort(byNewest);
       const all = everything.filter((m) =>
         (status === 'all' || m.status === status) &&
-        (!query || [m.text, m.recipient, m.senderName, m.senderEmail].some((s) => normKey(s).includes(query))));
+        (groupFilter === 'all' || (m.tutorGroup || '?') === groupFilter) &&
+        (!query || [m.text, m.recipient, m.senderName, m.senderEmail, m.tutorGroup].some((s) => normKey(s).includes(query))));
+      const groupNames = Array.from(new Set(everything.map((m) => m.tutorGroup || '?'))).sort(groupSort);
+      const byGroup = groupNames.map((g) => {
+        const list = everything.filter((m) => (m.tutorGroup || '?') === g);
+        const unpaid = list.filter((m) => !m.paid);
+        return {
+          group: g, total: list.length, unpaid,
+          choc: list.filter((m) => m.treat === 'chocolate').length,
+          cane: list.filter((m) => m.treat === 'candycane').length,
+          paid: list.length - unpaid.length,
+        };
+      });
 
       const paidCount = everything.filter((m) => m.paid).length;
       const stats = [
@@ -1261,7 +1309,7 @@
           </div>
 
           <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl bg-pine-800 p-1">
-            {[['queue', `Review queue (${flagged.length})`], ['all', 'All notes'], ['tools', 'Settings & data']].map(([id, label]) => (
+            {[['queue', `Review queue (${flagged.length})`], ['groups', 'By tutor group'], ['all', 'All notes'], ['tools', 'Settings & data']].map(([id, label]) => (
               <button key={id} onClick={() => setView(id)} aria-pressed={view === id}
                       className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-extrabold transition ${view === id ? 'bg-frost text-pine-900' : 'text-frost/80 hover:text-frost'}`}>
                 {label}
@@ -1285,6 +1333,44 @@
             </Panel>
           )}
 
+          {view === 'groups' && (
+            <Panel>
+              <h3 className="font-display text-2xl font-semibold">Money to collect, by tutor group</h3>
+              <p className="mt-1 text-sm text-pine-700/80">Tick students off as they pay. Each treat is AED {CONFIG.TREAT_PRICE_AED}.</p>
+              {byGroup.length === 0 ? (
+                <p className="py-6 text-center text-pine-700/80">No orders yet.</p>
+              ) : (
+                <div className="mt-5 space-y-4">
+                  {byGroup.map((g) => (
+                    <section key={g.group} className="rounded-2xl border-2 border-frost-300 bg-white p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="font-display text-xl font-extrabold">🏫 {g.group === '?' ? 'No group recorded' : `Tutor group ${g.group}`}</h4>
+                        <span className={`rounded-full px-3 py-1 text-sm font-extrabold ${g.unpaid.length ? 'bg-berry-100 text-berry-700' : 'bg-pine-600 text-white'}`}>
+                          {g.unpaid.length ? `AED ${g.unpaid.length * CONFIG.TREAT_PRICE_AED} to collect` : '✓ All paid'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-pine-700/80">
+                        {g.total} order{g.total === 1 ? '' : 's'}: {g.choc} 🍫 and {g.cane} 🍬, {g.paid} paid
+                      </p>
+                      {g.unpaid.length > 0 && (
+                        <ul className="mt-3 divide-y divide-frost-200">
+                          {g.unpaid.slice().sort((a, b) => String(a.senderName).localeCompare(String(b.senderName))).map((m) => (
+                            <li key={m.status + m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                              <span><b>{m.senderName || 'Unknown'}</b> <span className="text-pine-700/70">{(TREATS[m.treat] || { emoji: '❔' }).emoji} to {m.recipient}</span></span>
+                              <button onClick={() => togglePaid(m)} className="rounded-full border-2 border-berry-600 px-3 py-1 text-xs font-extrabold text-berry-600 hover:bg-berry-100">
+                                Mark as paid
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
+
           {view === 'all' && (
             <Panel>
               <div className="mb-4 flex flex-wrap gap-2">
@@ -1293,6 +1379,10 @@
                   <option value="all">All statuses</option>
                   <option value="flagged">Needs review</option>
                   <option value="approved">Delivered</option>
+                </select>
+                <select className={`${inputCls} w-auto py-2`} value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} aria-label="Filter by tutor group">
+                  <option value="all">All tutor groups</option>
+                  {groupNames.map((g) => <option key={g} value={g}>{g === '?' ? 'No group recorded' : g}</option>)}
                 </select>
               </div>
               {all.length === 0 ? (
